@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wispr Flow — Voice Assistant</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --accent: #38bdf8;
+      --confirm: #22c55e;
+      --cancel: #ef4444;
+      --emergency: #dc2626;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: Arial, sans-serif; }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 24px;
+      text-align: center;
+    }
+
+    h1 { font-size: 2.5rem; margin-bottom: 8px; color: var(--accent); }
+    p.subtitle { font-size: 1.2rem; color: #cbd5e1; margin-bottom: 24px; }
+
+    .controls {
+      margin-bottom: 24px;
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    select {
+      font-size: 1.2rem;
+      padding: 12px 16px;
+      border-radius: 12px;
+      border: 2px solid var(--accent);
+      background: var(--card);
+      color: var(--text);
+    }
+
+    #micBtn {
+      background-color: var(--accent);
+      color: #0f172a;
+      font-size: 1.6rem;
+      font-weight: bold;
+      padding: 20px 36px;
+      border: none;
+      border-radius: 50px;
+      cursor: pointer;
+      box-shadow: 0 0 20px rgba(56, 189, 248, 0.4);
+      transition: transform 0.2s;
+    }
+
+    #micBtn.listening {
+      background-color: var(--emergency);
+      color: white;
+      animation: pulse 1.2s infinite;
+    }
+
+    @keyframes pulse {
+      0% { transform: scale(1); }
+      50% { transform: scale(1.06); }
+      100% { transform: scale(1); }
+    }
+
+    .card {
+      background: var(--card);
+      border: 2px solid #334155;
+      border-radius: 16px;
+      padding: 24px;
+      width: 100%;
+      max-width: 600px;
+      margin-top: 24px;
+    }
+
+    .label { font-size: 1rem; color: #94a3b8; text-transform: uppercase; margin-bottom: 8px; }
+    .output { font-size: 1.6rem; font-weight: bold; min-height: 40px; }
+
+    .action-buttons {
+      display: none;
+      gap: 16px;
+      margin-top: 24px;
+      justify-content: center;
+    }
+
+    .btn {
+      font-size: 1.4rem;
+      font-weight: bold;
+      padding: 16px 32px;
+      border: none;
+      border-radius: 12px;
+      cursor: pointer;
+      color: white;
+      flex: 1;
+    }
+
+    .btn-confirm { background-color: var(--confirm); }
+    .btn-cancel { background-color: var(--cancel); }
+
+    .quick-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+      width: 100%;
+      max-width: 600px;
+      margin-top: 24px;
+    }
+
+    .quick-item {
+      background: var(--card);
+      border: 2px solid #475569;
+      color: var(--text);
+      font-size: 1.2rem;
+      font-weight: bold;
+      padding: 18px;
+      border-radius: 12px;
+      cursor: pointer;
+    }
+
+    .quick-item.sos {
+      background: var(--emergency);
+      border-color: #fca5a5;
+      grid-column: span 2;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Wispr Flow</h1>
+  <p class="subtitle">Hands-Free Voice Companion for Daily Living</p>
+
+  <div class="controls">
+    <select id="langSelect" aria-label="Select Language">
+      <option value="en-IN">English (India)</option>
+      <option value="ta-IN">தமிழ் (Tamil)</option>
+      <option value="hi-IN">हिन्दी (Hindi)</option>
+    </select>
+  </div>
+
+  <button id="micBtn">🎤 Tap & Speak</button>
+
+  <div class="card">
+    <div class="label">You Said</div>
+    <div id="userText" class="output">...</div>
+  </div>
+
+  <div class="card">
+    <div class="label">Wispr Flow</div>
+    <div id="botText" class="output">Say "Order groceries", "Medicine", "Doctor", "Pay bill", or "Emergency".</div>
+    <div id="actionButtons" class="action-buttons">
+      <button class="btn btn-confirm" onclick="confirmAction()">✔ Confirm</button>
+      <button class="btn btn-cancel" onclick="cancelAction()">✖ Cancel</button>
+    </div>
+  </div>
+
+  <div class="quick-grid">
+    <button class="quick-item" onclick="handleCommand('order groceries')">🛒 Groceries</button>
+    <button class="quick-item" onclick="handleCommand('order medicine')">💊 Medicine</button>
+    <button class="quick-item" onclick="handleCommand('book doctor')">🩺 Doctor</button>
+    <button class="quick-item" onclick="handleCommand('pay electricity bill')">⚡ Pay Bills</button>
+    <button class="quick-item sos" onclick="handleCommand('emergency help')">🚨 EMERGENCY SOS</button>
+  </div>
+
+  <script>
+    const micBtn = document.getElementById('micBtn');
+    const langSelect = document.getElementById('langSelect');
+    const userText = document.getElementById('userText');
+    const botText = document.getElementById('botText');
+    const actionButtons = document.getElementById('actionButtons');
+
+    let pendingTask = null;
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const recognition = SpeechRecognition ? new SpeechRecognition() : null;
+
+    if (!recognition) {
+      botText.textContent = "Speech recognition is not supported in this browser. Please use Google Chrome.";
+    } else {
+      recognition.interimResults = false;
+
+      micBtn.addEventListener('click', () => {
+        recognition.lang = langSelect.value;
+        recognition.start();
+        micBtn.classList.add('listening');
+        micBtn.textContent = "🔴 Listening...";
+      });
+
+      recognition.onresult = (event) => {
+        const transcript = event.results[0][0].transcript;
+        userText.textContent = transcript;
+        handleCommand(transcript.toLowerCase());
+      };
+
+      recognition.onerror = () => {
+        speak("Sorry, I didn't quite catch that. Could you please repeat?");
+      };
+
+      recognition.onend = () => {
+        micBtn.classList.remove('listening');
+        micBtn.textContent = "🎤 Tap & Speak";
+      };
+    }
+
+    function speak(message) {
+      botText.textContent = message;
+      const utterance = new SpeechSynthesisUtterance(message);
+      utterance.lang = langSelect.value;
+      utterance.rate = 0.95;
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(utterance);
+    }
+
+    function handleCommand(text) {
+      actionButtons.style.display = 'flex';
+
+      if (text.includes('emergency') || text.includes('help') || text.includes('sos') || text.includes('உதவி')) {
+        pendingTask = "Emergency Alert";
+        speak("Alerting emergency services and your family contact now. Say or tap Confirm to proceed.");
+      } else if (text.includes('grocer') || text.includes('food') || text.includes('lunch') || text.includes('மளிகை')) {
+        pendingTask = "Grocery & Food Order";
+        speak("I can order your regular groceries via GPay or Cash on Delivery. Should I confirm this order?");
+      } else if (text.includes('medicine') || text.includes('tablet') || text.includes('மருந்து')) {
+        pendingTask = "Medicine Refill";
+        speak("Ordering your essential medicine refill from the local pharmacy. Please tap Confirm to place the order.");
+      } else if (text.includes('doctor') || text.includes('hospital') || text.includes('மருத்துவர்')) {
+        pendingTask = "Doctor Consultation";
+        speak("Booking a tele-consultation with your family doctor for tomorrow morning. Confirm?");
+      } else if (text.includes('bill') || text.includes('pay') || text.includes('electricity')) {
+        pendingTask = "Utility Bill Payment";
+        speak("Ready to pay your pending electricity bill via GPay. Please confirm.");
+      } else {
+        pendingTask = null;
+        actionButtons.style.display = 'none';
+        speak("Sorry, I didn't quite catch that. Did you want to order groceries, medicines, book a doctor, or call for emergency help?");
+      }
+    }
+
+    function confirmAction() {
+      if (!pendingTask) return;
+      const completed = pendingTask;
+      pendingTask = null;
+      actionButtons.style.display = 'none';
+      speak(`Done! Your ${completed} has been confirmed and processed.`);
+    }
+
+    function cancelAction() {
+      pendingTask = null;
+      actionButtons.style.display = 'none';
+      speak("Okay, I have cancelled that request. Just speak whenever you need me.");
+    }
+  </script>
+</body>
+</html>
